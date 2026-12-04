@@ -257,4 +257,4 @@ sleep 10
 system('ohai -d /etc/chef/ohai/plugins/ redborder')
 
 puts "Executing rb_wakeup_chef"
-system('rb_wake_up.sh')
+system("#{ENV['RBBIN']}/rb_wakeup_chef.sh")

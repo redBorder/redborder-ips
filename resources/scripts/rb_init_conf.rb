@@ -148,18 +148,12 @@ unless network.nil? # network will not be defined in cloud deployments
 
   # Configure DNS
   unless network['dns'].nil?
-    dns = network['dns']
-    open("/etc/sysconfig/network", "w") { |f|
-      dns.each_with_index do |dns_ip, i|
-        if Config_utils.check_ipv4({:ip => dns_ip})
-          f.puts "DNS#{i+1}=#{dns_ip}"
-        else
-          p err_msg = "Invalid DNS Address. Please review #{INITCONF} file"
-          exit 1
-        end
-      end
-      #f.puts "SEARCH=#{cdomain}" TODO: check if this is needed.
-    }
+    begin
+      Config_utils.write_dns_config(network['dns'])
+    rescue ArgumentError
+      p err_msg = "Invalid DNS Address. Please review #{INITCONF} file"
+      exit 1
+    end
   end
 
   # Delete old segmetns
@@ -254,52 +248,17 @@ unless network.nil? # network will not be defined in cloud deployments
     end
   end
 
-  # Configure NETWORK
-  network['interfaces'].each do |iface|
-    dev = iface['device']
-    iface_mode = iface['mode']
-
-    open("/etc/sysconfig/network-scripts/ifcfg-#{dev}", 'w') { |f|
-      # Commom configuration to all interfaces
-      f.puts "BOOTPROTO=#{iface_mode}"
-      f.puts "DEVICE=#{dev}"
-      f.puts "ONBOOT=yes"
-      dev_uuid = File.read("/proc/sys/kernel/random/uuid").chomp
-      f.puts "UUID=#{dev_uuid}"
-
-      if iface_mode != 'dhcp'
-        # Specific handling for static and management interfaces
-        if dev == management_interface || Config_utils.check_ipv4(ip: iface['ip'], netmask: iface['netmask'], gateway: iface['gateway'])
-          f.puts "IPADDR=#{iface['ip']}" if iface['ip']
-          f.puts "NETMASK=#{iface['netmask']}" if iface['netmask']
-          f.puts "GATEWAY=#{iface['gateway']}" if iface['gateway']
-          if dev == management_interface
-            f.puts "DEFROUTE=yes"
-          else
-            f.puts "DEFROUTE=no"
-          end
-        else
-          p err_msg = "Invalid network configuration for device #{dev}. Please review #{INITCONF} file"
-          exit 1
-        end
-      else
-        # Specific settings for DHCP
-        f.puts "PEERDNS=no"
-        f.puts "DEFROUTE=no" unless dev == management_interface
-      end
-
-      if Config_utils.net_get_device_bypass_master(dev)
-        # this port is a bypass master ... need to set to standard nic
-        system("bpctl_util #{dev} set_std_nic on")
-      end
-    }
+  # Configure NETWORK
+  begin
+    Config_utils.write_interfaces_config(network['interfaces'], management_interface)
+  rescue ArgumentError => e
+    p err_msg = "#{e.message}. Please review #{INITCONF} file"
+    exit 1
   end
 
-  # Restart NetworkManager
-  system('pkill dhclient &> /dev/null')
+  # Restart network
   puts "Restarting the network.."
-  system('service network restart &> /dev/null')
-  sleep 10
+  Config_utils.restart_network
 end
 
 # TODO: check network connectivity. Try to resolve repo.redborder.com
