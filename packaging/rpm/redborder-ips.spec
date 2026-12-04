@@ -59,8 +59,7 @@ case "$1" in
     # This is an upgrade.
     if [ -f "$MARKER_FILE" ]; then
       echo "Post-install patch already applied, skipping."
-      exit 0
-    fi
+    else
 
     CDOMAIN_FILE="/etc/redborder/cdomain"
     if [ -f "$CDOMAIN_FILE" ]; then
@@ -102,6 +101,7 @@ case "$1" in
 
     mkdir -p "/var/lib/redborder"
     touch "$MARKER_FILE"
+    fi
   ;;
 esac
 
