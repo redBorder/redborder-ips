@@ -26,6 +26,15 @@ class NetConf < WizConf
         @segments = []
     end
 
+    # Preload the current configuration (rb_init_conf.yml network/interfaces)
+    # so devices not touched by the user keep their settings.
+    def load_interfaces(interfaces)
+        (interfaces || []).each do |iface|
+            next if iface["device"].nil?
+            @confdev[iface["device"]] = iface.reject { |k, _| k == "device" }
+        end
+    end
+
     def doit
         dialog = MRDialog.new
         dialog.clear = true

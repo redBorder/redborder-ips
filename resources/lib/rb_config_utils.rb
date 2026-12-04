@@ -590,6 +590,142 @@ module Config_utils
     interfaces_to_rename.any?
   end
 
+  #####################################
+  # Network configuration (ifcfg/DNS) #
+  #####################################
+  # Shared by rb_init_conf (first setup) and rb_change_network (once the
+  # sensor is associated). Segments (bridges) are not handled here.
+
+  NETWORK_SCRIPTS_DIR = '/etc/sysconfig/network-scripts'
+  SYSCONFIG_NETWORK   = '/etc/sysconfig/network'
+  NETWORK_BACKUP_DIR  = '/var/lib/redborder/network_backups'
+
+  # Write DNS servers into /etc/sysconfig/network (DNS1..DNSn).
+  # Raises ArgumentError if any address is not a valid IPv4.
+  def self.write_dns_config(dns)
+    dns = Array(dns)
+    dns.each do |dns_ip|
+      raise ArgumentError, "Invalid DNS Address #{dns_ip}" unless check_ipv4({:ip => dns_ip})
+    end
+    File.open(SYSCONFIG_NETWORK, 'w') do |f|
+      dns.each_with_index { |dns_ip, i| f.puts "DNS#{i+1}=#{dns_ip}" }
+    end
+  end
+
+  # Write /etc/sysconfig/network-scripts/ifcfg-<dev> for every interface.
+  # interfaces: [{"device"=>, "mode"=>"dhcp"|"static", "ip"=>, "netmask"=>, "gateway"=>}]
+  # Only the management interface gets the default route, so ohai reports
+  # its IP as node['ipaddress'] (used by the manager to update the sensor IP).
+  # Raises ArgumentError on an invalid static configuration.
+  def self.write_interfaces_config(interfaces, management_interface)
+    Array(interfaces).each do |iface|
+      dev = iface['device']
+      iface_mode = iface['mode']
+
+      if iface_mode != 'dhcp' && dev != management_interface &&
+         !check_ipv4(ip: iface['ip'], netmask: iface['netmask'], gateway: iface['gateway'])
+        raise ArgumentError, "Invalid network configuration for device #{dev}"
+      end
+
+      File.open("#{NETWORK_SCRIPTS_DIR}/ifcfg-#{dev}", 'w') do |f|
+        # Commom configuration to all interfaces
+        f.puts "BOOTPROTO=#{iface_mode}"
+        f.puts "DEVICE=#{dev}"
+        f.puts "ONBOOT=yes"
+        dev_uuid = File.read("/proc/sys/kernel/random/uuid").chomp
+        f.puts "UUID=#{dev_uuid}"
+
+        if iface_mode != 'dhcp'
+          f.puts "IPADDR=#{iface['ip']}" if iface['ip']
+          f.puts "NETMASK=#{iface['netmask']}" if iface['netmask']
+          f.puts "GATEWAY=#{iface['gateway']}" if iface['gateway'] && !iface['gateway'].to_s.empty?
+          f.puts(dev == management_interface ? "DEFROUTE=yes" : "DEFROUTE=no")
+        else
+          # Specific settings for DHCP
+          f.puts "PEERDNS=no"
+          f.puts "DEFROUTE=no" unless dev == management_interface
+        end
+      end
+
+      if net_get_device_bypass_master(dev)
+        # this port is a bypass master ... need to set to standard nic
+        system("bpctl_util #{dev} set_std_nic on")
+      end
+    end
+  end
+
+  def self.restart_network
+    system('pkill dhclient &> /dev/null')
+    system('service network restart &> /dev/null')
+    sleep 10
+  end
+
+  # Copy every ifcfg-* file plus /etc/sysconfig/network to a timestamped
+  # directory. Returns the backup directory.
+  def self.backup_network_config
+    dir = File.join(NETWORK_BACKUP_DIR, Time.now.strftime('%Y%m%d%H%M%S'))
+    FileUtils.mkdir_p(File.join(dir, 'network-scripts'))
+    Dir.glob("#{NETWORK_SCRIPTS_DIR}/ifcfg-*").each do |f|
+      FileUtils.cp(f, File.join(dir, 'network-scripts'), preserve: true)
+    end
+    FileUtils.cp(SYSCONFIG_NETWORK, dir, preserve: true) if File.exist?(SYSCONFIG_NETWORK)
+    dir
+  end
+
+  # Restore a backup made by backup_network_config and restart the network.
+  def self.restore_network_config(dir)
+    Dir.glob("#{NETWORK_SCRIPTS_DIR}/ifcfg-*").each do |f|
+      next if File.basename(f) == 'ifcfg-lo'
+      File.delete(f)
+    end
+    Dir.glob(File.join(dir, 'network-scripts', 'ifcfg-*')).each do |f|
+      FileUtils.cp(f, NETWORK_SCRIPTS_DIR, preserve: true)
+    end
+    backup_network = File.join(dir, 'network')
+    if File.exist?(backup_network)
+      FileUtils.cp(backup_network, SYSCONFIG_NETWORK, preserve: true)
+    else
+      File.delete(SYSCONFIG_NETWORK) if File.exist?(SYSCONFIG_NETWORK)
+    end
+    restart_network
+  end
+
+  # Chef server [host, port] taken from /etc/chef/client.rb, or nil.
+  def self.chef_server_endpoint
+    content = File.read('/etc/chef/client.rb')
+    url = content[/^\s*chef_server_url\s+['"]([^'"]+)['"]/, 1]
+    return nil unless url
+    uri = URI.parse(url)
+    [uri.host, uri.port || 443]
+  rescue StandardError
+    nil
+  end
+
+  # Check that the chef server (the manager) is reachable through TCP. This is
+  # what the sensor needs to keep reporting its IP to the manager.
+  def self.manager_reachable?(timeout = 5)
+    host, port = chef_server_endpoint
+    return false unless host
+    Socket.tcp(host, port, connect_timeout: timeout) { true }
+  rescue StandardError
+    false
+  end
+
+  # Duplicate address detection with arping (same check ifup-eth does before
+  # bringing up a static IP, which makes it fail). Returns the MAC of the host
+  # already using ip, or nil if it is free or it cannot be checked (i.e. the
+  # device is down).
+  def self.ip_in_use_by(ip, dev)
+    out = `arping -D -c 2 -w 3 -I #{dev} #{ip} 2>/dev/null`
+    return nil unless $?.exitstatus == 1
+    out[/reply from #{Regexp.escape(ip)} \[([0-9A-Fa-f:]+)\]/, 1] || 'unknown MAC'
+  end
+
+  # True once the sensor has been associated (it has a chef client key).
+  def self.sensor_associated?
+    File.exist?('/etc/chef/client.pem')
+  end
+
 end
 
 ## vim:ts=4:sw=4:expandtab:ai:nowrap:formatoptions=croqln:
