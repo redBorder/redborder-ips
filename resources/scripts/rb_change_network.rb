@@ -148,14 +148,39 @@ cancel_change_network unless yesno("Change network configuration", text)
 # NETWORK CONFIGURATION  #
 ##########################
 unless dns_only
-  netconf = NetConf.new
-  netconf.segments = segments
-  netconf.load_interfaces(old_interfaces)
-  netconf.doit
-  cancel_change_network if netconf.cancel
+  preload = old_interfaces
+  loop do
+    netconf = NetConf.new
+    netconf.segments = segments
+    netconf.load_interfaces(preload)
+    netconf.doit
+    cancel_change_network if netconf.cancel
 
-  new_interfaces = netconf.conf.reject { |i| segment_ports.include?(i['device']) }
-  cancel_change_network if new_interfaces.empty?
+    new_interfaces = netconf.conf.reject { |i| segment_ports.include?(i['device']) }
+    cancel_change_network if new_interfaces.empty?
+
+    # Check that new static IPs are not already in use. Otherwise ifup refuses
+    # to bring up the interface and the change would be rolled back.
+    puts "Checking that the new IP addresses are not in use..."
+    conflicts = new_interfaces.filter_map do |i|
+      next unless i['mode'] == 'static' && i['ip']
+      next if i['ip'] == Config_utils.get_ipv4_network(i['device'])[:ip] # its current IP
+      mac = Config_utils.ip_in_use_by(i['ip'], i['device'])
+      "    #{i['device']}: #{i['ip']} is used by #{mac}" if mac
+    end
+    break if conflicts.empty?
+
+    msgbox("ERROR: IP address already in use", <<EOF)
+
+The following IP addresses are already in use by other hosts:
+
+#{conflicts.join("\n")}
+
+Please, choose a different IP address.
+
+EOF
+    preload = new_interfaces
+  end
 
   # Management interface: it is the only one with the default route, so its IP
   # is the one reported to the manager.

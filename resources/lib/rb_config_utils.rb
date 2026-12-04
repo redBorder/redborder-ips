@@ -711,6 +711,16 @@ module Config_utils
     false
   end
 
+  # Duplicate address detection with arping (same check ifup-eth does before
+  # bringing up a static IP, which makes it fail). Returns the MAC of the host
+  # already using ip, or nil if it is free or it cannot be checked (i.e. the
+  # device is down).
+  def self.ip_in_use_by(ip, dev)
+    out = `arping -D -c 2 -w 3 -I #{dev} #{ip} 2>/dev/null`
+    return nil unless $?.exitstatus == 1
+    out[/reply from #{Regexp.escape(ip)} \[([0-9A-Fa-f:]+)\]/, 1] || 'unknown MAC'
+  end
+
   # True once the sensor has been associated (it has a chef client key).
   def self.sensor_associated?
     File.exist?('/etc/chef/client.pem')
