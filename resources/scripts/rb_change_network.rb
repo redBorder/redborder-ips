@@ -118,6 +118,8 @@ segment_ports = segments.flat_map { |s| s['ports'] || [] }
 old_network = init_conf['network']
 old_interfaces = (old_network['interfaces'] || []).reject { |i| segment_ports.include?(i['device']) }
 old_management = old_network['management_interface']
+# Older proxy setups do not store it: use the interface with the default route
+old_management ||= old_interfaces.map { |i| i['device'] }.find { |d| Config_utils.has_default_route?(d) rescue false }
 old_dns = old_network['dns']
 
 new_interfaces = old_interfaces
@@ -151,7 +153,7 @@ unless dns_only
   preload = old_interfaces
   loop do
     netconf = NetConf.new
-    netconf.segments = segments
+    netconf.segments = segments if netconf.respond_to?(:segments=) # IPS/intrusion only
     netconf.load_interfaces(preload)
     netconf.doit
     cancel_change_network if netconf.cancel
