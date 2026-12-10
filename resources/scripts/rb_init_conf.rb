@@ -82,6 +82,24 @@ system('rm -f /etc/modprobe.d/redBorder.conf')
 num_segments = segments.nil? ? 0 : segments.count
 num_slots = Config_utils.get_pf_ring_num_slots(num_segments)
 pfring_bypass_interfaces = Config_utils.get_pf_ring_bypass_interfaces
+# pf_ring comes from pfring-dkms, built for each kernel that has its kernel-devel installed. When the
+# running kernel has none (e.g. the kernel reached BaseOS before its kernel-devel reached AppStream)
+# dkms skips the build and snort cannot start without pf_ring: try to install the headers and build
+# it, and stop with a clear error if it is still missing.
+kernel = `uname -r`.strip
+system('modinfo pf_ring &>/dev/null')
+unless $?.success?
+  puts "pf_ring module not found for kernel #{kernel}, installing kernel-devel-#{kernel} to build it.."
+  system("dnf install -y kernel-devel-#{kernel} &>/dev/null && dkms autoinstall -k #{kernel} &>/dev/null")
+  system('modinfo pf_ring &>/dev/null')
+  unless $?.success?
+    puts "ERROR: pf_ring module is not available for the running kernel #{kernel}."
+    puts "       pfring-dkms needs kernel-devel-#{kernel} to build it: install it, run 'dkms autoinstall'"
+    puts "       (or boot a kernel that has its kernel-devel installed) and run rb_init_conf again."
+    exit 1
+  end
+end
+
 puts "Updating pf_ring module configuration.."
 system('modprobe -r pf_ring')
 
