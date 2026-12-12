@@ -413,7 +413,7 @@ module Config_utils
     return system("grep -A 10 \"Slave Interface: #{interface}\" /proc/net/bonding/#{interface_bond} | grep \"Permanent HW addr:\" | head -n 1 | awk '{print $4}'")
   end
 
-  # return true if the interface is slave; if not returns the mac adress of the slave interface
+  # return true if the interface is slave; if not returns the mac address of the slave interface
   def self.net_get_device_bypass_slave(interface)
     if net_get_device_bypass_support(interface)
         system("bpctl_util #{interface} get_bypass_slave | grep -q -i \"The interface is a slave interface\"")
