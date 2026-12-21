@@ -511,14 +511,26 @@ module Config_utils
     return $?.success?
   end
 
-  def self.has_internet?
-    require "resolv"
-    dns_resolver = Resolv::DNS.new()
+  # Resolve packages.redborder.com, retrying to give the network time to
+  # come up (e.g. right after a restart or while DHCP is negotiating).
+  # /etc/hosts is checked before DNS, like the system resolver does.
+  def self.has_internet?(host = 'packages.redborder.com', retries: 5, wait: 5)
+    require 'resolv'
+    attempts = 0
     begin
-      dns_resolver.getaddress("packages.redborder.com")
-      return true
-    rescue Resolv::ResolvError => e
-      return false
+      attempts += 1
+      Resolv::DNS.open do |dns|
+        dns.timeouts = 5
+        Resolv.new([Resolv::Hosts.new, dns]).getaddress(host)
+      end
+      true
+    rescue Resolv::ResolvError
+      if attempts < retries
+        puts "Could not resolve #{host} (attempt #{attempts}/#{retries}), retrying in #{wait}s..."
+        sleep wait
+        retry
+      end
+      false
     end
   end
 
