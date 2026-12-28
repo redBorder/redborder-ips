@@ -104,6 +104,7 @@ File.open("/home/redborder/.chef/trusted_certs/#{erchef_file_name}", "w+") do |f
 end
 
 # CA of the manager. In its own file because chef only reads the first certificate of each one
+FileUtils.rm_f('/etc/chef/trusted_certs/redborder-ca.crt')
 if response_json['manager_ca']
   ca_content = response_json['manager_ca']['content'].gsub("\"", '').split('\n').join("\n")
   ['/etc/chef/trusted_certs', '/root/.chef/trusted_certs', '/home/redborder/.chef/trusted_certs'].each do |path|

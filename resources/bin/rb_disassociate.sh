@@ -2,7 +2,7 @@
 
 FORCE=0
 RET=0
-DELETE="/etc/snort/* /etc/chef/validation.pem /etc/chef/client.pem /etc/chef/client.rb /etc/chef/role-sensor.json /etc/chef/role-sensor-once.json /etc/chef/rb-register.db /etc/sudoers.d/redBorder /etc/sysconfig/iptables /etc/chef/rb-register.db /var/log/rb-register/finish.log /etc/redborder/rb_init_conf.yml /etc/redborder-flow-agent/*"
+DELETE="/etc/snort/* /etc/chef/validation.pem /etc/chef/client.pem /etc/chef/client.rb /etc/chef/role-sensor.json /etc/chef/role-sensor-once.json /etc/chef/rb-register.db /etc/sudoers.d/redBorder /etc/sysconfig/iptables /etc/chef/rb-register.db /var/log/rb-register/finish.log /etc/redborder/rb_init_conf.yml /etc/redborder-flow-agent/* /etc/redborder/manager-tls /etc/redborder/manager-ca.crt /etc/pki/ca-trust/source/anchors/redborder-manager-ca.crt /etc/chef/trusted_certs/redborder-ca.crt /root/.chef/trusted_certs/redborder-ca.crt"
 
 
 source /usr/lib/redborder/lib/rb_functions.sh
@@ -42,6 +42,7 @@ if [ "x$VAR" == "xy" -o "x$VAR" == "xY" ]; then
     echo "Deleting $n"
     rm -rf $n
   done
+  update-ca-trust extract
   touch /etc/sysconfig/iptables
   touch /etc/redborder/rb_init_conf.yml
 
