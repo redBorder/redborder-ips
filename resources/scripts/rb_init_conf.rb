@@ -51,6 +51,7 @@ else
   ips_node_name = init_conf['ips_node_name']
 end
 cdomain = init_conf['cdomain']
+manager_fingerprint = init_conf['manager_fingerprint']
 
 network = init_conf['network']
 
@@ -310,11 +311,17 @@ system('service kdump start')
 # configure cloud address #
 ###########################
 if opt["r"]
+  begin
+    RbManagerTls.check!(registration_mode == "proxy" ? cloud_address : webui_host, manager_fingerprint)
+  rescue RbManagerTls::Error => e
+    puts "Error: the sensor has not been registered. #{e.message}"
+    exit 1
+  end
   Config_utils.update_chef_roles registration_mode
   if registration_mode == "proxy"
     if Config_utils.check_cloud_address(cloud_address)
       IPSOPTS="-t ips -i -d -f"
-      system("/usr/lib/redborder/bin/rb_register_url.sh -u #{cloud_address} -c #{cdomain} #{IPSOPTS}")
+      system("/usr/lib/redborder/bin/rb_register_url.sh -u #{cloud_address} -c #{cdomain} #{IPSOPTS} #{manager_fingerprint.to_s.empty? ? "-w" : "-F #{RbManagerTls.normalize(manager_fingerprint)}"}")
     else
       p err_msg = "Invalid cloud address. Please review #{INITCONF} file"
       exit 1
@@ -323,7 +330,7 @@ if opt["r"]
     system("sudo hostnamectl set-hostname #{ips_node_name}")
     Config_utils.ensure_log_file_exists
     system("echo 'Sensor #{ips_node_name} association in progress...' > #{Config_utils.log_file}")
-    system("/usr/lib/redborder/scripts/rb_associate_sensor.rb -u #{webui_user} -p #{webui_pass} -i #{Config_utils.get_ip_address} -m #{webui_host} >> #{Config_utils.log_file} 2>&1")
+    system("/usr/lib/redborder/scripts/rb_associate_sensor.rb -u #{webui_user} -p #{webui_pass} -i #{Config_utils.get_ip_address} -m #{webui_host} #{manager_fingerprint.to_s.empty? ? '' : "-F #{RbManagerTls.normalize(manager_fingerprint)}"} >> #{Config_utils.log_file} 2>&1")
     if $?.exitstatus == 0
       Config_utils.hook_hosts(webui_host, cdomain)
       Config_utils.replace_chef_server_url(cdomain)
