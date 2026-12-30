@@ -257,6 +257,12 @@ function read_stats() {
             allfiles="${allfiles} /var/log/snort/${my_snort_group}/instance-${instance}/stats/snort.stats"
         fi
     done
+    # Without root (redborder-monitor) /proc/<pid>/environ of snort cannot be read: the
+    # instances of the group are the ones whose stats file is newer than the delta time
+    if [ -z "${allfiles}" ]; then
+        allfiles=$(find /var/log/snort/${my_snort_group}/instance-*/stats -maxdepth 1 -name snort.stats \
+                       -newermt "-${SNORTDELTA} seconds" 2>/dev/null)
+    fi
     
     for my_file_stats in $(echo ${allfiles} | tr ' ' '\n' |sort); do
         if [ -f $my_file_stats ]; then
