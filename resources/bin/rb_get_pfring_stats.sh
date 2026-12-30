@@ -16,49 +16,56 @@
 #######################################################################
 
 function usage() {
-  echo "$0 -p pf_ring_param [ -h ]"
+  echo "$0 -p pf_ring_param [ -I interface ] [ -h ]"
+  echo "$0 -l [ -I interface ]"
+  echo "  -p: field of the pf_ring rings, summed per interface (one value per interface, ';' separated)"
+  echo "  -l: names of the interfaces, in the same order"
+  echo "  -I: only this interface"
   echo "Example1: rb_get_pfring_stats.sh -p 'Reflect: Fwd Errors'"
+  echo "Example2: rb_get_pfring_stats.sh -p 'Tot Pkt Lost' -I ens192"
   exit 1
 }
 
-function isnum() {
-    return `echo "$1" | awk -F"\n" '{print ($0 != $0+0)}'`
-}
-
+PF_RING_DIR=${PF_RING_DIR:-/proc/net/pf_ring}
 monitor_param=""
+only_interface=""
+list=0
 
-while getopts "hp:" opt; do
+while getopts "hlp:I:" opt; do
   case $opt in
     p) monitor_param=$OPTARG ;;
+    I) only_interface=$OPTARG ;;
+    l) list=1 ;;
     h) usage ;;
   esac
 done
 
-if [ "x$monitor_param" == "x" ]; then
+if [ "x$monitor_param" == "x" ] && [ $list -eq 0 ]; then
   usage
 fi
 
-interfaces_ids_max=$(ip a |grep "eth" |grep : | grep state |wc -l)
+# Rings are <pid>-<interface>.<ring id> (any interface name, e.g. ens192 or ens192.100):
+# "<interface> <file>" sorted by interface
+rings=$(ls "$PF_RING_DIR" 2>/dev/null | grep -E '^[0-9]+-.+\.[0-9]+$' | while read -r ring; do
+  interface=${ring#*-}
+  interface=${interface%.*}
+  if [ "x$only_interface" == "x" ] || [ "x$only_interface" == "x$interface" ]; then
+    echo "$interface $PF_RING_DIR/$ring"
+  fi
+done | sort -k1,1V)
 
-[ "x$interfaces_ids_max" == "x" ] && interfaces_ids_max=0
+[ "x$rings" == "x" ] && { echo; exit 0; }
 
-output=""
+if [ $list -eq 1 ]; then
+  echo "$rings" | awk '{print $1}' | uniq | paste -sd ';'
+  exit 0
+fi
 
-for index in $(seq 1 $interfaces_ids_max); do 
-  n=$(($index -1))
-  count=0
-
-  for pfile in $(ls /proc/net/pf_ring/*-eth${n}.*  2>/dev/null ); do
-    value=$(grep "${monitor_param}" $pfile |head -n 1| sed 's/.*: //')
-    if [ "x$value" != "x" ]; then
-      isnum $value
-      if [ $? -eq 0 ]; then
-        count=$( echo "$count + $value " | bc )
-      fi
-    fi
-  done
-  [ $n -ne 0 ] && output="$output;"
-  output="${output}${count}"
-done
-
-echo $output
+# First line of each ring with the field, its numeric value summed per interface
+echo "$rings" | while read -r interface file; do
+  value=$(grep -F -m 1 -- "$monitor_param" "$file" 2>/dev/null | sed 's/.*: *//')
+  echo "$interface ${value:-x}"
+done | awk '
+  { if (!($1 in sum)) { sum[$1] = 0; order[++n] = $1 } }
+  $2 ~ /^[0-9]+$/ { sum[$1] += $2 }
+  END { for (i = 1; i <= n; i++) printf "%s%.0f", (i > 1 ? ";" : ""), sum[order[i]]; print "" }'
