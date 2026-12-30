@@ -20,14 +20,15 @@ require 'json'
 require "socket"
 require "getopt/std"
 require 'net/http'
+require File.join(ENV['RBLIB'] || '/usr/lib/redborder/lib', 'rb_manager_tls')
 
 def usage
-  printf "Usage: rb_associate_sensor.rb -u username -p password -i ipaddress -m ip_manager\n"
+  printf "Usage: rb_associate_sensor.rb -u username -p password -i ipaddress -m ip_manager [-F manager_fingerprint]\n"
   exit 1
 end
 
 
-opt = Getopt::Std.getopts("u:p:i:m:h")
+opt = Getopt::Std.getopts("u:p:i:m:F:h")
 
 if opt["h"]
   usage
@@ -39,9 +40,14 @@ end
 
 client_name = Socket.gethostname.split(".").first
 
-http = Net::HTTP.new(opt['m'], 443)
-http.use_ssl = true
-http.verify_mode = OpenSSL::SSL::VERIFY_NONE
+# Nothing is sent if the certificate of the manager is not the expected one
+begin
+  RbManagerTls.check!(opt['m'], opt['F'])
+  http = RbManagerTls.http(opt['m'], opt['F'])
+rescue RbManagerTls::Error => e
+  puts e.message
+  exit 1
+end
 
 path = '/sensors/associate.json'
 
@@ -94,6 +100,16 @@ end
 File.open("/home/redborder/.chef/trusted_certs/#{erchef_file_name}", "w+") do |f|
   erchef_file_content.split('\n').each do |l|
     f.puts l
+  end
+end
+
+# CA of the manager. In its own file because chef only reads the first certificate of each one
+FileUtils.rm_f('/etc/chef/trusted_certs/redborder-ca.crt')
+if response_json['manager_ca']
+  ca_content = response_json['manager_ca']['content'].gsub("\"", '').split('\n').join("\n")
+  ['/etc/chef/trusted_certs', '/root/.chef/trusted_certs', '/home/redborder/.chef/trusted_certs'].each do |path|
+    FileUtils.mkdir_p(path)
+    File.write("#{path}/#{File.basename(response_json['manager_ca']['name'])}", "#{ca_content}\n")
   end
 end
 

@@ -12,6 +12,7 @@ require 'system/getifaddrs'
 require 'netaddr'
 require 'base64'
 require 'fileutils'
+require File.join(ENV['RBLIB'] || '/usr/lib/redborder/lib', 'rb_manager_tls')
 
 module Config_utils
 
@@ -128,16 +129,13 @@ module Config_utils
     end
 
     # Check credentials of the manager are correct
-    def self.check_manager_credentials(host, user, pass)
+    def self.check_manager_credentials(host, user, pass, fingerprint = nil)
       url = URI("https://#{host}/api/v1/users/login")
       params = { 'user[username]' => user, 'user[password]' => pass }
       headers = { 'Accept' => 'application/json' }
 
       begin
-        http = Net::HTTP.new(url.host, url.port)
-        http.use_ssl = true
-        http.verify_mode = OpenSSL::SSL::VERIFY_NONE
-
+        http = RbManagerTls.http(url.host, fingerprint)
         response = http.post(url.path, URI.encode_www_form(params), headers)
 
         return response.code == '200'

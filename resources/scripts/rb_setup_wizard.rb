@@ -350,6 +350,7 @@ if make_registration
         cloud_address_conf.doit # launch wizard
         cancel_wizard if cloud_address_conf.cancel
         general_conf["cloud_address"] = cloud_address_conf.conf[:cloud_address]
+        general_conf["manager_fingerprint"] = cloud_address_conf.conf[:fingerprint]
         general_conf["cdomain"] = cloud_address_conf.conf[:cdomain]
     else
         ###############################
@@ -361,6 +362,7 @@ if make_registration
         init_conf_webui_address_conf.doit # launch wizard
         cancel_wizard if init_conf_webui_address_conf.cancel
         general_conf["webui_host"] = init_conf_webui_address_conf.conf[:host]
+        general_conf["manager_fingerprint"] = init_conf_webui_address_conf.conf[:fingerprint]
         general_conf["webui_user"] = init_conf_webui_address_conf.conf[:user]
         general_conf["webui_pass"] = init_conf_webui_address_conf.conf[:pass]
         general_conf["ips_node_name"] = init_conf_webui_address_conf.conf[:node_name]
@@ -427,6 +429,7 @@ text += "    Mode: #{registration_mode}\n"
 
 if registration_mode == "proxy" and make_registration
     text += "\n- Cloud address: #{general_conf["cloud_address"]}\n"
+    text += "    Fingerprint : #{general_conf['manager_fingerprint'] || 'not needed (public CA)'}\n"
     general_conf.delete('webui_host')
     general_conf.delete('webui_user')
     general_conf.delete('webui_pass')
@@ -434,6 +437,7 @@ if registration_mode == "proxy" and make_registration
 elsif make_registration
     general_conf.delete('cloud_address')
     text += "    Host : #{general_conf['webui_host']}\n"
+    text += "    Fingerprint : #{general_conf['manager_fingerprint'] || 'not needed (public CA)'}\n"
     text += "    User : #{general_conf['webui_user']}\n"
     text += "    Pass : #{'*' * general_conf['webui_pass'].length}\n"
     text += "    Sensor Name: #{general_conf['ips_node_name']}\n"
